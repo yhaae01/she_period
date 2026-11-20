@@ -4,6 +4,7 @@ import 'data/cycle_repository.dart';
 import 'dashboard_page.dart';
 import 'pages/calendar_page.dart';
 import 'pages/settings_page.dart';
+import 'services/home_widget_service.dart';
 import 'services/notification_service.dart';
 import 'theme/pink_theme.dart';
 
@@ -17,25 +18,35 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _index = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.repository.addListener(_syncNotifications);
     _syncNotifications();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_syncNotifications);
     super.dispose();
   }
 
-  /// Jadwal pengingat ikut diperbarui setiap data siklus berubah.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Saat app dibuka kembali, segarkan widget (hari siklus bisa berubah).
+    if (state == AppLifecycleState.resumed) _syncNotifications();
+  }
+
+  /// Pengingat & home screen widget ikut diperbarui setiap data siklus
+  /// berubah (termasuk saat aplikasi baru dibuka).
   void _syncNotifications() {
     NotificationService.instance.syncFrom(widget.repository);
+    HomeWidgetService.instance.sync(widget.repository);
   }
 
   @override
@@ -62,9 +73,14 @@ class _HomeShellState extends State<HomeShell> {
             label: 'Beranda',
           ),
           NavigationDestination(
-            icon:
-                Icon(Icons.calendar_month_outlined, color: PinkPalette.dustyRose),
-            selectedIcon: Icon(Icons.calendar_month, color: PinkPalette.deepRose),
+            icon: Icon(
+              Icons.calendar_month_outlined,
+              color: PinkPalette.dustyRose,
+            ),
+            selectedIcon: Icon(
+              Icons.calendar_month,
+              color: PinkPalette.deepRose,
+            ),
             label: 'Kalender',
           ),
           NavigationDestination(

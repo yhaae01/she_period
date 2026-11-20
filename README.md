@@ -11,6 +11,7 @@ ShePeriod adalah aplikasi Flutter untuk membantu pengguna mencatat siklus menstr
 - **Pencatatan mood dan gejala:** pilih mood serta gejala yang dirasakan dari Dashboard.
 - **Riwayat dan pengaturan siklus:** kelola HPHT, panjang siklus, lama haid, dan pengingat.
 - **Penyimpanan lokal:** data siklus dan catatan disimpan di perangkat menggunakan `shared_preferences`.
+- **Home screen widget:** widget 1x4 & 2x4 (Android) serta WidgetKit (iOS) menampilkan hari siklus, maskot, dan penyemangat yang tersinkron dengan aplikasi. Panduan setup: [`docs/WIDGET_SETUP.md`](docs/WIDGET_SETUP.md).
 
 ## Menjalankan aplikasi
 
@@ -34,3 +35,4 @@ flutter test
 - `shared_preferences` untuk penyimpanan lokal
 - `lottie` untuk animasi maskot
 - `flutter_local_notifications` untuk pengingat
+- `home_widget` untuk home screen widget Android & iOS

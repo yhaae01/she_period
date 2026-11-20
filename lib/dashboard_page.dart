@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'data/cycle_repository.dart';
 import 'models/cycle_phase.dart';
+import 'models/encouragements.dart';
 import 'models/log_options.dart';
 import 'theme/pink_theme.dart';
 import 'utils/date_format_id.dart';
@@ -31,33 +32,14 @@ class _DashboardPageState extends State<DashboardPage> {
   int? _mascotMessageIndex;
   bool _mascotIsBouncing = false;
 
-  static const _mascotMessages = [
-    'Semangat ya hari ini! 💕',
-    'Jangan lupa minum air hangat ya, Putri! 🍵',
-    'Lagi PMS ya? Istirahat yang cukup ya, cantik ✨',
-    'Peluk jauh untuk Putri! 🤗',
-    'Kamu hebat sudah melewati hari ini 🐰💗',
-  ];
-
-  /// Pesan tambahan saat haid telat, supaya tetap menenangkan.
-  static const _lateMascotMessages = [
-    'Aku temani nunggu tamu bulanan ya 🐰',
-    'Telat itu sering kok, jangan panik dulu ya 💗',
-    'Tarik napas pelan-pelan, tubuhmu sedang bekerja 🌸',
-  ];
-
-  static const _lateNote =
-      'Tidak apa-apa kalau tamu bulananmu datang agak telat. Siklus bisa '
-      'bergeser karena stres, tidur kurang, atau hormon. Tetap santai ya, '
-      'aku temani 🌸';
-
   int get _day => widget.repository.cycleDayOf(widget.repository.today);
   int get _cycleLength => widget.repository.cycleLength;
   int get _lateDays => widget.repository.lateDays;
   bool get _isLate => _lateDays > 0;
 
-  List<String> get _activeMascotMessages =>
-      _isLate ? [..._mascotMessages, ..._lateMascotMessages] : _mascotMessages;
+  List<String> get _activeMascotMessages => _isLate
+      ? [...kDailyEncouragements, ...kLateEncouragements]
+      : kDailyEncouragements;
 
   @override
   void initState() {
@@ -542,7 +524,7 @@ class _DashboardPageState extends State<DashboardPage> {
           ],
           const SizedBox(height: 8),
           Text(
-            _isLate ? _lateNote : phase.note,
+            _isLate ? kLateSupportNote : phase.note,
             textAlign: TextAlign.center,
             style: textTheme.bodyMedium?.copyWith(
               color: PinkPalette.inkSoft,

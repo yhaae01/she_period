@@ -1,0 +1,8 @@
+{
+  "images" : [
+    { "filename" : "mascot_follicular.png", "idiom" : "universal", "scale" : "1x" },
+    { "filename" : "mascot_follicular@2x.png", "idiom" : "universal", "scale" : "2x" },
+    { "filename" : "mascot_follicular@3x.png", "idiom" : "universal", "scale" : "3x" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_small_label">ShePeriod • Ringkas</string>
+    <string name="widget_small_description">Hari siklus &amp; penyemangat singkat dari ShePeriod</string>
+    <string name="widget_medium_label">ShePeriod • Siklus</string>
+    <string name="widget_medium_description">Status siklus lengkap, maskot, dan penyemangat dari ShePeriod</string>
+    <string name="widget_status_fallback">Hari ke-1 dari 28 hari</string>
+    <string name="widget_phase_fallback">Fase Folikuler</string>
+    <string name="widget_message_fallback">Semangat ya hari ini! 💕</string>
+    <string name="widget_next_period_fallback">Haid berikutnya segera datang 🌙</string>
+    <string name="widget_next_period_format">Haid berikutnya • %1$s</string>
+</resources>
