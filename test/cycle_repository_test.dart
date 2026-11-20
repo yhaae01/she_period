@@ -82,6 +82,32 @@ void main() {
     expect(repo.periodStart, today);
   });
 
+  test('keterlambatan haid dihitung & reset saat haid baru dicatat', () async {
+    final now = DateTime.now();
+    final lateHpht = DateTime(now.year, now.month, now.day - 33);
+    SharedPreferences.setMockInitialValues({
+      'period_start': lateHpht.toIso8601String(),
+      'cycle_length': 28,
+    });
+
+    final repo = await CycleRepository.load();
+    final expectedLate = repo.today
+        .difference(repo.predictedNextPeriodDate)
+        .inDays;
+
+    expect(expectedLate, greaterThan(0));
+    expect(repo.lateDays, expectedLate);
+    expect(repo.isPeriodLate, isTrue);
+    expect(repo.predictions.lateDaysAsOf(repo.today), expectedLate);
+
+    // haid baru hari ini -> siklus baru, hitungan telat reset
+    repo.markPeriodStart(repo.today);
+    expect(repo.periodStart, repo.today);
+    expect(repo.cycleDayOf(repo.today), 1);
+    expect(repo.lateDays, 0);
+    expect(repo.isPeriodLate, isFalse);
+  });
+
   test('menandai siklus lebih pendek dari 28 tetap konsisten', () async {
     final repo = await CycleRepository.load();
     repo.markPeriodStart(repo.today.subtract(const Duration(days: 2)));

@@ -39,8 +39,25 @@ class _DashboardPageState extends State<DashboardPage> {
     'Kamu hebat sudah melewati hari ini 🐰💗',
   ];
 
+  /// Pesan tambahan saat haid telat, supaya tetap menenangkan.
+  static const _lateMascotMessages = [
+    'Aku temani nunggu tamu bulanan ya 🐰',
+    'Telat itu sering kok, jangan panik dulu ya 💗',
+    'Tarik napas pelan-pelan, tubuhmu sedang bekerja 🌸',
+  ];
+
+  static const _lateNote =
+      'Tidak apa-apa kalau tamu bulananmu datang agak telat. Siklus bisa '
+      'bergeser karena stres, tidur kurang, atau hormon. Tetap santai ya, '
+      'aku temani 🌸';
+
   int get _day => widget.repository.cycleDayOf(widget.repository.today);
   int get _cycleLength => widget.repository.cycleLength;
+  int get _lateDays => widget.repository.lateDays;
+  bool get _isLate => _lateDays > 0;
+
+  List<String> get _activeMascotMessages =>
+      _isLate ? [..._mascotMessages, ..._lateMascotMessages] : _mascotMessages;
 
   @override
   void initState() {
@@ -95,7 +112,8 @@ class _DashboardPageState extends State<DashboardPage> {
   CyclePhase get _phase => widget.repository.phaseOf(widget.repository.today);
 
   void _onMascotTap() {
-    final choices = List<int>.generate(_mascotMessages.length, (index) => index)
+    final messages = _activeMascotMessages;
+    final choices = List<int>.generate(messages.length, (index) => index)
       ..remove(_mascotMessageIndex);
     final nextIndex = choices[_random.nextInt(choices.length)];
 
@@ -107,6 +125,24 @@ class _DashboardPageState extends State<DashboardPage> {
     _mascotBounceTimer = Timer(const Duration(milliseconds: 260), () {
       if (mounted) setState(() => _mascotIsBouncing = false);
     });
+  }
+
+  /// Aksi cepat: catat hari ini sebagai hari pertama haid (siklus baru).
+  ///
+  /// Repository langsung menggeser HPHT sehingga hitungan "telat" reset
+  /// dan hari ini menjadi hari ke-1 siklus baru.
+  void _logPeriodStartToday() {
+    widget.repository.markPeriodStart(widget.repository.today);
+    _mascotMessageIndex = null;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Siklus baru dimulai 🌸 Istirahat yang cukup ya, Cantik!',
+          ),
+        ),
+      );
   }
 
   void _toggleSymptom(int index) {
@@ -190,6 +226,10 @@ class _DashboardPageState extends State<DashboardPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _buildHeader(textTheme, phase),
+                  if (_isLate) ...[
+                    const SizedBox(height: 14),
+                    _buildLateCard(textTheme),
+                  ],
                   const SizedBox(height: 18),
                   _buildMascotCard(textTheme, phase),
                   const SizedBox(height: 18),
@@ -250,7 +290,9 @@ class _DashboardPageState extends State<DashboardPage> {
               ),
               const SizedBox(height: 6),
               Text(
-                phase.greeting,
+                _isLate
+                    ? 'Halo Cantik, tenang ya. Kita tunggu bareng 🕊️'
+                    : phase.greeting,
                 style: textTheme.headlineSmall?.copyWith(
                   color: PinkPalette.ink,
                   fontWeight: FontWeight.w800,
@@ -282,6 +324,97 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  // ---------------------------------------------------- status telat haid
+
+  Widget _buildLateCard(TextTheme textTheme) {
+    final lateDays = _lateDays;
+
+    return Container(
+      key: const Key('late-status-card'),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+      decoration: cuteCardDecoration(
+        color: PinkPalette.cream,
+        glowColor: PinkPalette.lavenderDeep,
+        glowOpacity: 0.32,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: PinkPalette.lavender,
+                  shape: BoxShape.circle,
+                ),
+                child: const Text('🕰️', style: TextStyle(fontSize: 22)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Telat $lateDays hari',
+                      style: textTheme.titleMedium?.copyWith(
+                        color: PinkPalette.deepRose,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Haid belum tercatat di siklus baru',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: PinkPalette.inkSoft,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Siklus bisa bergeser karena stres, tidur kurang, atau hormon. '
+            'Tetap santai ya 🌸',
+            style: textTheme.bodyMedium?.copyWith(
+              color: PinkPalette.ink,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 14),
+          BounceTap(
+            minScale: 0.94,
+            onTap: _logPeriodStartToday,
+            child: Container(
+              key: const Key('log-period-start-button'),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: PinkPalette.blush,
+                borderRadius: BorderRadius.circular(kCuteRadius),
+                border: Border.all(
+                  color: PinkPalette.rose.withValues(alpha: 0.6),
+                ),
+              ),
+              child: Text(
+                'Mulai Haid Hari Ini 🌸',
+                style: textTheme.labelLarge?.copyWith(
+                  color: PinkPalette.deepRose,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.3,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // -------------------------------------------------------------- maskot
 
   Widget _buildMascotCard(TextTheme textTheme, CyclePhase phase) {
@@ -305,7 +438,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      phase.label,
+                      _isLate ? 'Telat $_lateDays hari' : phase.label,
                       style: textTheme.titleMedium?.copyWith(
                         color: PinkPalette.deepRose,
                         fontWeight: FontWeight.w800,
@@ -322,7 +455,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   child: FadeTransition(opacity: animation, child: child),
                 ),
                 child: Container(
-                  key: ValueKey<CyclePhase>(phase),
+                  key: ValueKey<String>(_isLate ? 'late' : phase.name),
                   width: 48,
                   height: 48,
                   alignment: Alignment.center,
@@ -331,7 +464,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     shape: BoxShape.circle,
                   ),
                   child: Text(
-                    phase.accessory,
+                    _isLate ? '🕰️' : phase.accessory,
                     style: const TextStyle(fontSize: 24),
                   ),
                 ),
@@ -389,7 +522,9 @@ class _DashboardPageState extends State<DashboardPage> {
                   border: Border.all(color: PinkPalette.blush),
                 ),
                 child: Text(
-                  _mascotMessages[_mascotMessageIndex!].replaceAll(
+                  _activeMascotMessages[_mascotMessageIndex! %
+                          _activeMascotMessages.length]
+                      .replaceAll(
                     'Putri',
                     widget.repository.userName.isEmpty
                         ? 'Putri'
@@ -407,7 +542,7 @@ class _DashboardPageState extends State<DashboardPage> {
           ],
           const SizedBox(height: 8),
           Text(
-            phase.note,
+            _isLate ? _lateNote : phase.note,
             textAlign: TextAlign.center,
             style: textTheme.bodyMedium?.copyWith(
               color: PinkPalette.inkSoft,
@@ -422,6 +557,8 @@ class _DashboardPageState extends State<DashboardPage> {
   // ------------------------------------------------------------ ring card
 
   Widget _buildRingCard(TextTheme textTheme, CyclePhase phase) {
+    final lateDays = _lateDays;
+    final isLate = lateDays > 0;
     final daysLeft = widget.repository.daysUntilNextPeriod;
 
     return Container(
@@ -435,7 +572,11 @@ class _DashboardPageState extends State<DashboardPage> {
                 child: _pill('💗', 'Siklus $_cycleLength hari', textTheme),
               ),
               const SizedBox(width: 8),
-              Expanded(child: _pill('📅', '$daysLeft hari lagi', textTheme)),
+              Expanded(
+                child: isLate
+                    ? _pill('🕰️', 'Telat $lateDays hari', textTheme)
+                    : _pill('📅', '$daysLeft hari lagi', textTheme),
+              ),
             ],
           ),
           const SizedBox(height: 6),
@@ -450,15 +591,17 @@ class _DashboardPageState extends State<DashboardPage> {
                   emojis: const ['🌸', '💧', '🍓', '🧸'],
                 ),
                 CycleRing(
-                  day: _day,
+                  day: isLate ? _cycleLength : _day,
                   length: _cycleLength,
-                  phaseLabel: phase.label,
+                  phaseLabel: isLate ? 'Menunggu Haid' : phase.label,
                 ),
               ],
             ),
           ),
           Text(
-            'Hari ke-$_day dari $_cycleLength hari • ${phase.label}',
+            isLate
+                ? 'Siklus $_cycleLength hari sudah selesai • telat $lateDays hari'
+                : 'Hari ke-$_day dari $_cycleLength hari • ${phase.label}',
             textAlign: TextAlign.center,
             style: textTheme.bodySmall?.copyWith(
               color: PinkPalette.inkSoft,
@@ -726,7 +869,7 @@ class _DashboardPageState extends State<DashboardPage> {
         title: 'Prediksi haid berikutnya',
         value:
             '${formatFullDate(prediction.nextPeriodStart)} '
-            '($daysLeft hari lagi)',
+            '(${_isLate ? 'telat $_lateDays hari' : '$daysLeft hari lagi'})',
       ),
       (
         emoji: '📅',

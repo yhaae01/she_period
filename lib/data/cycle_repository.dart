@@ -303,6 +303,21 @@ class CycleRepository extends ChangeNotifier {
   /// Berapa hari lagi haid berikutnya (0 = hari ini).
   int get daysUntilNextPeriod => nextPeriodStart.difference(today).inDays;
 
+  /// Tanggal prediksi haid berikutnya menurut siklus berjalan.
+  ///
+  /// Bisa sudah lewat kalau pengguna belum mencatat haid di siklus baru.
+  /// Begitu [markPeriodStart] dipanggil, nilainya otomatis bergeser.
+  DateTime get predictedNextPeriodDate => predictions.nextPeriodStart;
+
+  /// Jumlah hari keterlambatan haid (0 = belum telat).
+  ///
+  /// Karena [predictedNextPeriodDate] dihitung dari HPHT terakhir yang
+  /// tercatat, menandai haid baru langsung mereset hitungan ini.
+  int get lateDays => predictions.lateDaysAsOf(today);
+
+  /// Apakah haid sudah melewati tanggal perkiraan dan belum dicatat.
+  bool get isPeriodLate => lateDays > 0;
+
   // ---------------------------------------------------------------- notes
 
   DayNote? noteOf(DateTime date) => _notes[dateKey(date)];

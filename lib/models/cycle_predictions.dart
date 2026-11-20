@@ -79,4 +79,16 @@ class CyclePredictions {
     final diff = nextPeriodStart.difference(_dateOnly(today)).inDays;
     return diff < 0 ? 0 : diff;
   }
+
+  /// Berapa hari [today] sudah melewati perkiraan haid berikutnya.
+  ///
+  /// 0 berarti belum telat (termasuk saat hari-H). Nilainya tidak pernah
+  /// negatif, jadi aman dipakai langsung untuk label "Telat X hari".
+  int lateDaysAsOf(DateTime today) {
+    final diff = _dateOnly(today).difference(nextPeriodStart).inDays;
+    return diff > 0 ? diff : 0;
+  }
+
+  /// Apakah [today] sudah lewat dari perkiraan haid berikutnya.
+  bool isLateAsOf(DateTime today) => lateDaysAsOf(today) > 0;
 }

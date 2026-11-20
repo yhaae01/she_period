@@ -281,4 +281,47 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.textContaining('Halo Cantik'), findsOneWidget);
   });
+
+  testWidgets('Dashboard: status telat haid & aksi cepat mulai haid', (
+    WidgetTester tester,
+  ) async {
+    final now = DateTime.now();
+    final lateHpht = DateTime(now.year, now.month, now.day - 33);
+    SharedPreferences.setMockInitialValues({
+      'onboarding_done': true,
+      'period_start': lateHpht.toIso8601String(),
+      'cycle_length': 28,
+    });
+    final repository = await CycleRepository.load();
+    final lateDays = repository.lateDays;
+    expect(lateDays, greaterThan(0));
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(MyApp(repository: repository));
+    await tester.pump(const Duration(milliseconds: 2600));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // status lembut + pesan pendukung tampil di dashboard
+    expect(find.byKey(const Key('late-status-card')), findsOneWidget);
+    expect(find.text('Telat $lateDays hari'), findsWidgets);
+    expect(find.textContaining('Tetap santai ya'), findsWidgets);
+    expect(find.text('Mulai Haid Hari Ini 🌸'), findsOneWidget);
+
+    // one-tap log -> haid hari ini, telat reset, kartu hilang
+    await tester.ensureVisible(
+      find.byKey(const Key('log-period-start-button')),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tap(find.byKey(const Key('log-period-start-button')));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(repository.periodStart, repository.today);
+    expect(repository.cycleDayOf(repository.today), 1);
+    expect(repository.lateDays, 0);
+    expect(find.byKey(const Key('late-status-card')), findsNothing);
+    expect(find.textContaining('Siklus baru dimulai'), findsOneWidget);
+  });
 }
