@@ -67,6 +67,9 @@ class CycleRepository extends ChangeNotifier {
   static const _kPeriodStart = 'period_start';
   static const _kCycleLength = 'cycle_length';
   static const _kPeriodLength = 'period_length';
+  static const _kPeriodEnd = 'period_end';
+  static const _kActualPeriodDuration = 'actual_period_duration';
+  static const _kPeriodClosingNote = 'period_closing_note';
   static const _kNotes = 'day_notes';
   static const _kHistory = 'period_history';
   static const _kNotificationsEnabled = 'notifications_enabled';
@@ -88,6 +91,9 @@ class CycleRepository extends ChangeNotifier {
   DateTime _periodStart;
   int _cycleLength;
   int _periodLength;
+  DateTime? _periodEnd;
+  int? _actualPeriodDuration;
+  String _periodClosingNote = '';
   bool _notificationsEnabled;
   bool _onboardingDone;
   String _userName;
@@ -113,6 +119,16 @@ class CycleRepository extends ChangeNotifier {
     }
     _cycleLength = _prefs.getInt(_kCycleLength) ?? _cycleLength;
     _periodLength = _prefs.getInt(_kPeriodLength) ?? _periodLength;
+
+    // Haid terakhir yang sudah diselesaikan (tanggal selesai, durasi aktual,
+    // catatan penutup). Data lama tanpa kunci ini cukup dibiarkan null.
+    final end = _prefs.getString(_kPeriodEnd);
+    if (end != null) {
+      final parsed = DateTime.tryParse(end);
+      if (parsed != null) _periodEnd = _onlyDate(parsed);
+    }
+    _actualPeriodDuration = _prefs.getInt(_kActualPeriodDuration);
+    _periodClosingNote = _prefs.getString(_kPeriodClosingNote) ?? '';
 
     final raw = _prefs.getString(_kNotes);
     if (raw != null && raw.isNotEmpty) {
@@ -186,6 +202,20 @@ class CycleRepository extends ChangeNotifier {
     _prefs.setString(_kPeriodStart, _periodStart.toIso8601String());
     _prefs.setInt(_kCycleLength, _cycleLength);
     _prefs.setInt(_kPeriodLength, _periodLength);
+    final end = _periodEnd;
+    if (end == null) {
+      _prefs.remove(_kPeriodEnd);
+      _prefs.remove(_kActualPeriodDuration);
+    } else {
+      _prefs.setString(_kPeriodEnd, end.toIso8601String());
+      final duration = _actualPeriodDuration;
+      if (duration == null) {
+        _prefs.remove(_kActualPeriodDuration);
+      } else {
+        _prefs.setInt(_kActualPeriodDuration, duration);
+      }
+    }
+    _prefs.setString(_kPeriodClosingNote, _periodClosingNote);
     _prefs.setString(
       _kHistory,
       jsonEncode(_history.map((d) => d.toIso8601String()).toList()),
@@ -199,6 +229,45 @@ class CycleRepository extends ChangeNotifier {
   int get cycleLength => _cycleLength;
   int get periodLength => _periodLength;
   bool get notificationsEnabled => _notificationsEnabled;
+
+  /// Tanggal selesai haid yang terakhir dicatat lewat "Selesai Haid".
+  DateTime? get periodEnd => _periodEnd;
+
+  /// Durasi haid aktual (inklusif, mis. mulai 27 Okt selesai 31 Okt = 5 hari)
+  /// dari haid terakhir yang diselesaikan.
+  int? get actualPeriodDuration => _actualPeriodDuration;
+
+  /// Catatan penutup haid terakhir yang diisi pengguna.
+  String get periodClosingNote => _periodClosingNote;
+
+  /// Lama haid yang dipakai untuk prediksi: durasi aktual bila sudah pernah
+  /// menyelesaikan haid, jika belum pakai pengaturan pengguna.
+  int get _effectivePeriodLength => _clamp(
+    _actualPeriodDuration ?? _periodLength,
+    minPeriodLength,
+    maxPeriodLength,
+  );
+
+  /// Lama haid efektif (sudah dibatasi 1–10 hari).
+  int get effectivePeriodLength => _effectivePeriodLength;
+
+  /// Apakah masa haid yang tercatat masih berlangsung hari ini.
+  ///
+  /// Hanya untuk siklus yang sudah ditandai mulai (`periodStart`); setelah
+  /// "Selesai Haid" ditekan, tombol tidak muncul lagi sampai haid baru dicatat.
+  bool get isPeriodActive {
+    final elapsed = today.difference(_periodStart).inDays;
+    if (elapsed < 0 || elapsed >= _cycleLength) return false;
+    if (cycleDayOf(today) > _effectivePeriodLength) return false;
+    final end = _periodEnd;
+    return end == null || end.isBefore(_periodStart);
+  }
+
+  /// Hari ke berapa haid yang sedang berlangsung (>= 1).
+  int get currentPeriodDay {
+    final elapsed = today.difference(_periodStart).inDays;
+    return elapsed < 0 ? 1 : elapsed + 1;
+  }
 
   /// Apakah pengguna sudah menyelesaikan layar Onboarding.
   bool get onboardingDone => _onboardingDone;
@@ -226,6 +295,9 @@ class CycleRepository extends ChangeNotifier {
     final next = _clamp(value, minPeriodLength, maxPeriodLength);
     if (next == _periodLength) return;
     _periodLength = next;
+    // Pengaturan manual menang atas durasi aktual untuk prediksi berikutnya.
+    // Status fase haid yang sudah selesai tetap dihitung dari tanggal selesai.
+    _actualPeriodDuration = null;
     _persist();
     notifyListeners();
   }
@@ -276,11 +348,25 @@ class CycleRepository extends ChangeNotifier {
   CyclePhase phaseOf(DateTime date) => CyclePhaseInfo.fromDay(
     cycleDayOf(date),
     _cycleLength,
-    periodLength: _periodLength,
+    periodLength: _phasePeriodLength,
   );
 
+  /// Panjang fase haid untuk penentuan fase.
+  ///
+  /// Tanggal selesai haid dianggap hari pertama kembali ke fase setelah haid,
+  /// jadi setelah "Selesai Haid" fase haid berakhir sehari sebelum tanggal itu.
+  int get _phasePeriodLength {
+    final end = _periodEnd;
+    if (end == null || end.isBefore(_periodStart)) return _effectivePeriodLength;
+    // Jumlah hari sebelum tanggal selesai (tanggal selesai sendiri sudah
+    // dihitung masuk fase setelah haid).
+    final ended = end.difference(_periodStart).inDays;
+    return ended < 0 ? 0 : ended;
+  }
+
   /// Perkiraan hari haid untuk tanggal [date].
-  bool isPredictedPeriodDay(DateTime date) => cycleDayOf(date) <= _periodLength;
+  bool isPredictedPeriodDay(DateTime date) =>
+      cycleDayOf(date) <= _effectivePeriodLength;
 
   /// Tanggal perkiraan haid berikutnya (>= hari ini).
   DateTime get nextPeriodStart {
@@ -297,7 +383,7 @@ class CycleRepository extends ChangeNotifier {
   CyclePredictions get predictions => CyclePredictions(
     hpht: _periodStart,
     cycleLength: _cycleLength,
-    periodLength: _periodLength,
+    periodLength: _effectivePeriodLength,
   );
 
   /// Berapa hari lagi haid berikutnya (0 = hari ini).
@@ -345,5 +431,55 @@ class CycleRepository extends ChangeNotifier {
     _sortHistory();
     _persist();
     notifyListeners();
+  }
+
+  /// Selesaikan masa haid yang sedang berlangsung.
+  ///
+  /// [endDate] dibatasi agar tetap di antara HPHT dan hari ini. Durasi aktual
+  /// dihitung inklusif (hari mulai & hari selesai ikut dihitung) lalu dipakai
+  /// untuk prediksi haid berikutnya. [closingNote] disimpan sebagai catatan
+  /// penutup dan digabungkan ke catatan harian tanggal selesai, sehingga ikut
+  /// tampil di Kalender.
+  void endPeriod({required DateTime endDate, String closingNote = ''}) {
+    final start = _onlyDate(_periodStart);
+    final now = today;
+    var end = _onlyDate(endDate);
+    if (end.isBefore(start)) end = start;
+    if (end.isAfter(now)) end = now;
+
+    final duration = end.difference(start).inDays + 1;
+    _periodEnd = end;
+    _actualPeriodDuration = duration;
+    final note = closingNote.trim();
+    _periodClosingNote = note;
+    _mergeClosingNote(end, note);
+
+    _persist();
+    notifyListeners();
+  }
+
+  /// Gabungkan catatan penutup ke [DayNote] pada [date] tanpa menghapus
+  /// mood/gejala/catatan yang sudah ada.
+  void _mergeClosingNote(DateTime date, String closingNote) {
+    final key = dateKey(date);
+    final existing = _notes[key];
+    final parts = <String>[
+      if (existing != null && existing.text.trim().isNotEmpty)
+        existing.text.trim(),
+      if (closingNote.isNotEmpty) closingNote,
+    ];
+    final merged = DayNote(
+      mood: existing?.mood,
+      symptoms: existing?.symptoms ?? const <int>[],
+      text: parts.join('\n'),
+      quickEmoji: existing?.quickEmoji,
+    );
+    if (merged.isEmpty) {
+      _notes.remove(key);
+      _prefs.remove('note_$key');
+    } else {
+      _notes[key] = merged;
+      _prefs.setString('note_$key', jsonEncode(merged.toJson()));
+    }
   }
 }

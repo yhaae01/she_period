@@ -157,6 +157,41 @@ void main() {
     expect(reloaded.periodLength, 7);
   });
 
+  test('selesai haid: durasi aktual, catatan penutup, fase kembali', () async {
+    final repo = await CycleRepository.load();
+    final today = repo.today;
+    final start = today.subtract(const Duration(days: 4));
+    repo.markPeriodStart(start);
+
+    expect(repo.isPeriodActive, isTrue);
+    expect(repo.currentPeriodDay, 5);
+
+    repo.endPeriod(endDate: today, closingNote: 'Aliran sudah mereda');
+
+    expect(repo.periodEnd, today);
+    expect(repo.actualPeriodDuration, 5);
+    expect(repo.periodClosingNote, 'Aliran sudah mereda');
+    expect(repo.isPeriodActive, isFalse);
+    // tanggal selesai sudah dianggap fase setelah haid
+    expect(repo.phaseOf(today), CyclePhase.follicular);
+    // prediksi memakai durasi aktual (bukan lama haid pengaturan)
+    expect(repo.predictions.periodLength, 5);
+    expect(repo.predictions.periodEndDate, today);
+    // catatan penutup ikut tersimpan di kalender tanggal selesai
+    expect(repo.noteOf(today)?.text, contains('Aliran sudah mereda'));
+
+    // tanggal selesai di masa depan / sebelum mulai dibatasi
+    repo.endPeriod(endDate: today.add(const Duration(days: 2)));
+    expect(repo.periodEnd, today);
+
+    // data bertahan setelah aplikasi dibuka lagi
+    final reloaded = await CycleRepository.load();
+    expect(reloaded.actualPeriodDuration, 5);
+    expect(reloaded.periodEnd, today);
+    expect(reloaded.periodClosingNote, '');
+    expect(reloaded.isPeriodActive, isFalse);
+  });
+
   test('riwayat HPHT tercatat, terurut, dan tersimpan', () async {
     final repo = await CycleRepository.load();
     final today = repo.today;

@@ -127,6 +127,29 @@ class _DashboardPageState extends State<DashboardPage> {
       );
   }
 
+  /// Buka bottom sheet konfirmasi "Selesai Haid" lalu tampilkan snackbar.
+  Future<void> _openFinishPeriodSheet() async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _FinishPeriodSheet(repository: widget.repository),
+    );
+    if (saved != true || !mounted) return;
+    _mascotMessageIndex = null;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            'Haid selesai dicatat 🩷 Durasi '
+            '${widget.repository.actualPeriodDuration} hari — '
+            'prediksi berikutnya diperbarui.',
+          ),
+        ),
+      );
+  }
+
   void _toggleSymptom(int index) {
     setState(() {
       if (!_symptomIndexes.remove(index)) _symptomIndexes.add(index);
@@ -211,6 +234,10 @@ class _DashboardPageState extends State<DashboardPage> {
                   if (_isLate) ...[
                     const SizedBox(height: 14),
                     _buildLateCard(textTheme),
+                  ],
+                  if (widget.repository.isPeriodActive) ...[
+                    const SizedBox(height: 14),
+                    _buildPeriodStatusCard(textTheme, phase),
                   ],
                   const SizedBox(height: 18),
                   _buildMascotCard(textTheme, phase),
@@ -386,6 +413,104 @@ class _DashboardPageState extends State<DashboardPage> {
                 'Mulai Haid Hari Ini 🌸',
                 style: textTheme.labelLarge?.copyWith(
                   color: PinkPalette.deepRose,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.3,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ------------------------------------------------- status haid aktif
+
+  Widget _buildPeriodStatusCard(TextTheme textTheme, CyclePhase phase) {
+    final repo = widget.repository;
+    final day = repo.currentPeriodDay;
+
+    return Container(
+      key: const Key('active-period-card'),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+      decoration: cuteCardDecoration(
+        color: PinkPalette.softBabyPink,
+        glowColor: PinkPalette.rose,
+        glowOpacity: 0.3,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: PinkPalette.blush,
+                  shape: BoxShape.circle,
+                ),
+                child: const Text('🩸', style: TextStyle(fontSize: 22)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Haid hari ke-$day',
+                      style: textTheme.titleMedium?.copyWith(
+                        color: PinkPalette.deepRose,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Mulai ${formatDate(repo.periodStart)} • ${phase.label}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: PinkPalette.inkSoft,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Sudah selesai? Catat tanggal selesai & catatan penutupnya ya, '
+            'biar prediksi siklusmu makin akurat 💗',
+            style: textTheme.bodyMedium?.copyWith(
+              color: PinkPalette.ink,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 14),
+          BounceTap(
+            minScale: 0.94,
+            onTap: _openFinishPeriodSheet,
+            child: Container(
+              key: const Key('finish-period-button'),
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [PinkPalette.rose, PinkPalette.deepRose],
+                ),
+                borderRadius: BorderRadius.circular(kCuteRadius),
+                boxShadow: [
+                  BoxShadow(
+                    color: PinkPalette.rose.withValues(alpha: 0.4),
+                    blurRadius: 16,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: Text(
+                'Selesai Haid 🩷',
+                style: textTheme.labelLarge?.copyWith(
+                  color: PinkPalette.white,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0.3,
                 ),
@@ -828,7 +953,9 @@ class _DashboardPageState extends State<DashboardPage> {
       ),
       (
         emoji: '🌡️',
-        title: 'Perkiraan selesai haid',
+        title: repo.actualPeriodDuration == null
+            ? 'Perkiraan selesai haid'
+            : 'Haid selesai dicatat',
         value:
             '${formatDate(prediction.periodEndDate)} '
             '(${prediction.periodLength} hari)',
@@ -1013,6 +1140,292 @@ class _DashboardPageState extends State<DashboardPage> {
     return ListenableBuilder(
       listenable: widget.repository,
       builder: (context, _) => _buildDashboard(context),
+    );
+  }
+}
+
+/// Bottom sheet konfirmasi "Selesai Haid": tanggal mulai (tetap), tanggal
+/// selesai (default hari ini, bisa diubah) dan catatan penutup.
+class _FinishPeriodSheet extends StatefulWidget {
+  const _FinishPeriodSheet({required this.repository});
+
+  final CycleRepository repository;
+
+  @override
+  State<_FinishPeriodSheet> createState() => _FinishPeriodSheetState();
+}
+
+class _FinishPeriodSheetState extends State<_FinishPeriodSheet> {
+  late final DateTime _start = widget.repository.periodStart;
+  late DateTime _end;
+  late final TextEditingController _noteController = TextEditingController(
+    text: widget.repository.periodClosingNote,
+  );
+
+  int get _duration => _end.difference(_start).inDays + 1;
+
+  @override
+  void initState() {
+    super.initState();
+    // default: haid selesai hari ini, masih bisa diubah lewat date picker.
+    _end = widget.repository.today;
+  }
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickEndDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _end,
+      firstDate: _start,
+      lastDate: widget.repository.today,
+      helpText: 'Pilih tanggal selesai haid',
+      cancelText: 'Batal',
+      confirmText: 'Pilih',
+    );
+    if (picked == null) return;
+    setState(() => _end = picked);
+  }
+
+  void _save() {
+    widget.repository.endPeriod(
+      endDate: _end,
+      closingNote: _noteController.text,
+    );
+    Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.85,
+        ),
+        padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
+        decoration: const BoxDecoration(
+          color: PinkPalette.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 42,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: PinkPalette.blush,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  'Selesai Haid 🩷',
+                  style: textTheme.titleLarge?.copyWith(
+                    color: PinkPalette.ink,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Konfirmasi tanggal selesai dan tulis catatan penutup ya. '
+                  'Durasi aktual akan dipakai untuk prediksi berikutnya.',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: PinkPalette.inkSoft,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _dateRow(
+                  textTheme,
+                  icon: '🩸',
+                  label: 'Mulai haid',
+                  value: formatFullDate(_start),
+                ),
+                const SizedBox(height: 10),
+                BounceTap(
+                  minScale: 0.98,
+                  onTap: _pickEndDate,
+                  child: Container(
+                    key: const Key('finish-period-end-date'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 14,
+                    ),
+                    decoration: BoxDecoration(
+                      color: PinkPalette.softBabyPink,
+                      borderRadius: BorderRadius.circular(kCuteRadius),
+                      border: Border.all(color: PinkPalette.blush),
+                    ),
+                    child: Row(
+                      children: [
+                        const Text('✅', style: TextStyle(fontSize: 18)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Tanggal selesai',
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: PinkPalette.inkSoft,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                formatFullDate(_end),
+                                style: textTheme.bodyMedium?.copyWith(
+                                  color: PinkPalette.deepRose,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.edit_calendar_rounded,
+                          color: PinkPalette.dustyRose,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: PinkPalette.lavender.withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(kCuteRadius),
+                  ),
+                  child: Text(
+                    'Durasi haid aktual: $_duration hari',
+                    textAlign: TextAlign.center,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: PinkPalette.lavenderInk,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Catatan penutup',
+                  style: textTheme.labelLarge?.copyWith(
+                    color: PinkPalette.ink,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('finish-period-note'),
+                  controller: _noteController,
+                  minLines: 3,
+                  maxLines: 5,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(
+                    hintText:
+                        'Contoh: Aliran sudah mereda, kram tinggal sedikit, '
+                        'badan masih lemas...',
+                    filled: true,
+                    fillColor: PinkPalette.softBabyPink,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(kCuteRadius),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                FilledButton(
+                  key: const Key('finish-period-save'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: PinkPalette.dustyRose,
+                    foregroundColor: PinkPalette.white,
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(kCuteRadius),
+                    ),
+                  ),
+                  onPressed: _save,
+                  child: const Text(
+                    'Simpan & Selesai 💗',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: Text(
+                    'Batal',
+                    style: textTheme.labelLarge?.copyWith(
+                      color: PinkPalette.inkSoft,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _dateRow(
+    TextTheme textTheme, {
+    required String icon,
+    required String label,
+    required String value,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: PinkPalette.cream,
+        borderRadius: BorderRadius.circular(kCuteRadius),
+        border: Border.all(color: PinkPalette.blush),
+      ),
+      child: Row(
+        children: [
+          Text(icon, style: const TextStyle(fontSize: 18)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: textTheme.labelSmall?.copyWith(
+                    color: PinkPalette.inkSoft,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  style: textTheme.bodyMedium?.copyWith(
+                    color: PinkPalette.ink,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

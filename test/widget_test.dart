@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:she_period/data/cycle_repository.dart';
 import 'package:she_period/home_shell.dart';
+import 'package:she_period/models/cycle_phase.dart';
 import 'package:she_period/main.dart';
 import 'package:she_period/pages/onboarding_page.dart';
 import 'package:she_period/pages/splash_screen.dart';
@@ -280,6 +281,65 @@ void main() {
     await tester.tap(find.text('Beranda'));
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.textContaining('Halo Cantik'), findsOneWidget);
+  });
+
+  testWidgets('Dashboard: selesai haid menyimpan durasi & catatan penutup', (
+    WidgetTester tester,
+  ) async {
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day - 2);
+    SharedPreferences.setMockInitialValues({
+      'onboarding_done': true,
+      'period_start': start.toIso8601String(),
+      'cycle_length': 28,
+      'period_length': 5,
+    });
+    final repository = await CycleRepository.load();
+    expect(repository.isPeriodActive, isTrue);
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(MyApp(repository: repository));
+    await tester.pump(const Duration(milliseconds: 2600));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.byKey(const Key('active-period-card')), findsOneWidget);
+    expect(find.byKey(const Key('finish-period-button')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('finish-period-button')));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tap(find.byKey(const Key('finish-period-button')));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // sheet konfirmasi: tanggal mulai, tanggal selesai, & catatan penutup
+    expect(find.text('Selesai Haid 🩷'), findsWidgets);
+    expect(find.textContaining('Durasi haid aktual: 3 hari'), findsOneWidget);
+    expect(find.byKey(const Key('finish-period-end-date')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('finish-period-note')),
+      'Aliran sudah mereda',
+    );
+    await tester.ensureVisible(find.byKey(const Key('finish-period-save')));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tap(find.byKey(const Key('finish-period-save')));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(repository.periodEnd, repository.today);
+    expect(repository.actualPeriodDuration, 3);
+    expect(repository.periodClosingNote, 'Aliran sudah mereda');
+    expect(repository.noteOf(repository.today)?.text, 'Aliran sudah mereda');
+    // status kembali ke fase setelah haid & kartu haid aktif hilang
+    expect(repository.phaseOf(repository.today), CyclePhase.follicular);
+    expect(repository.isPeriodActive, isFalse);
+    expect(find.byKey(const Key('active-period-card')), findsNothing);
+    expect(
+      find.textContaining('prediksi berikutnya diperbarui'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Haid selesai dicatat'), findsWidgets);
   });
 
   testWidgets('Dashboard: status telat haid & aksi cepat mulai haid', (
