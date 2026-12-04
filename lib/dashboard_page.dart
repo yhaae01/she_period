@@ -44,6 +44,9 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void initState() {
     super.initState();
+    // Kalau pengguna sudah memilih penyemangat hari ini, tampilkan yang sama
+    // dengan yang sedang dipakai widget.
+    _mascotMessageIndex = widget.repository.encouragementIndex;
     final note = widget.repository.noteOf(widget.repository.today);
     if (note != null) {
       _moodIndex = note.mood;
@@ -95,9 +98,16 @@ class _DashboardPageState extends State<DashboardPage> {
 
   void _onMascotTap() {
     final messages = _activeMascotMessages;
+    final current = _mascotMessageIndex == null
+        ? null
+        : _mascotMessageIndex! % messages.length;
     final choices = List<int>.generate(messages.length, (index) => index)
-      ..remove(_mascotMessageIndex);
+      ..remove(current);
     final nextIndex = choices[_random.nextInt(choices.length)];
+
+    // Simpan pilihan hari ini: repository memberi tahu HomeShell, sehingga
+    // widget langsung menampilkan kalimat yang sama.
+    widget.repository.selectEncouragement(nextIndex);
 
     _mascotBounceTimer?.cancel();
     setState(() {

@@ -29,17 +29,30 @@ flutter pub get
 
 Alur datanya:
 
-1. `lib/models/widget_snapshot.dart` membangun snapshot dari `CycleRepository`
-   (hari siklus, fase, status telat, maskot, pesan, prediksi haid berikutnya).
-2. `lib/services/home_widget_service.dart` menyimpan tiap nilai lewat
-   `HomeWidget.saveWidgetData` lalu memanggil `HomeWidget.updateWidget` untuk
-   kedua provider Android & kedua `kind` iOS.
-3. `HomeShell` memanggil sinkronisasi:
-   - saat dashboard pertama dibuka (`initState`),
-   - setiap data siklus berubah (`repository.addListener`),
-   - saat aplikasi kembali dari background (`AppLifecycleState.resumed`).
+1. `lib/models/widget_snapshot.dart` menghitung ulang snapshot dari
+   `CycleRepository` pada setiap sinkronisasi: hari siklus & fase dihitung dari
+   HPHT tersimpan + tanggal hari ini yang dinormalisasi (`DateTime(y, m, d)`),
+   bukan dari nilai lama yang mungkin sudah basi. Snapshot juga membawa tabel
+   **60 hari ke depan** (`widget_days`) supaya widget tetap akurat saat hari
+   berganti.
+2. `syncHomeWidgetData(repository)` di `lib/services/home_widget_service.dart`
+   adalah satu-satunya pintu masuk sinkronisasi. Fungsi ini:
+   - menulis seluruh data lewat `HomeWidget.saveWidgetData` (hari/status
+     siklus, kalimat penyemangat aktif, identitas maskot, tabel hari), lalu
+   - langsung memanggil `HomeWidget.updateWidget` untuk widget 1x4 dan 2x4
+     (kedua provider Android & kedua `kind` iOS).
+3. Titik pemanggilan `syncHomeWidgetData()`:
+   - `main()` saat aplikasi dibuka (setelah onboarding selesai),
+   - `HomeShell.initState` saat dashboard pertama kali tampil,
+   - listener `CycleRepository` di `HomeShell` untuk setiap perubahan data:
+     haid mulai (`markPeriodStart`), selesai haid (`endPeriod`), catatan harian
+     (`setNote`), pilihan kalimat penyemangat, dan pengaturan siklus,
+   - `AppLifecycleState.resumed` (kembali ke foreground),
+   - `OnboardingPage._submit` saat konfigurasi awal disimpan.
 
-Tidak ada langkah tambahan di Dart. Snapshot murni bisa diuji lewat
+Kalimat penyemangat yang dipilih pengguna (ketukan maskot) disimpan per hari di
+`CycleRepository`, jadi widget menampilkan pesan yang sama dan tetap berganti
+otomatis keesokan harinya. Snapshot murni bisa diuji lewat
 `test/widget_snapshot_test.dart`.
 
 ## 2. Android
@@ -73,8 +86,11 @@ Catatan teknis:
 - `home_widget` menyimpan data di `SharedPreferences` yang sama dengan yang
   dibaca `HomeWidgetProvider` (`widgetData`), jadi widget tetap punya data
   terakhir walau aplikasi belum dibuka setelah ponsel restart.
-- `android:updatePeriodMillis="0"` — widget digambar ulang saat aplikasi
-  menyinkronkan data; tidak ada polling baterai.
+- `android:updatePeriodMillis="1800000"` (30 menit, batas minimum Android) —
+  pengaman agar widget digambar ulang sendiri. Renderer memilih entri
+  `widget_days` yang tanggalnya sama dengan hari ini, jadi "hari ke berapa",
+  fase, maskot, dan penyemangat ikut berganti tanpa membuka aplikasi. Update
+  langsung tetap terjadi setiap aplikasi memanggil `syncHomeWidgetData()`.
 - Ketuk widget untuk membuka `MainActivity`.
 - Maskot PNG dibuat dari painter Flutter (`CuteBunnyPainter`) agar identik
   dengan aplikasi. Untuk membuat ulang: render tiap `CyclePhase` ke PNG
@@ -124,8 +140,10 @@ App Group harus sama dengan `HomeWidgetService.iosAppGroupId`; kalau bundle ID
 atau grup diganti, ubah di tiga tempat: `home_widget_service.dart`,
 `ShePeriodWidget.swift`, dan kedua file `.entitlements`.
 
-Widget iOS memakai `Timeline` yang di-reload saat aplikasi menyinkronkan data,
-plus refresh otomatis setelah tengah malam agar tanggal tetap segar.
+Widget iOS memakai `Timeline` yang di-reload saat aplikasi menyinkronkan data.
+`getTimeline` juga membuat entri untuk 7 hari berikutnya (pukul 00:10) dari
+tabel `widget_days`, jadi widget berganti hari sendiri tanpa aplikasi dibuka;
+`ShePeriodEntry.load()` memilih entri yang tanggalnya sama dengan hari ini.
 
 ## 4. Kunci data antar platform
 
@@ -142,9 +160,13 @@ plus refresh otomatis setelah tengah malam agar tanggal tetap segar.
 | `widget_message` | string | pesan fase / dukungan saat telat |
 | `widget_next_period` | string | `20 Desember 2026` |
 | `widget_mascot` | string | `mascot_follicular` |
+| `widget_period_start` | string | `2026-11-21` (HPHT yang dipakai) |
+| `widget_snapshot_date` | string | `2026-12-04` (tanggal sinkronisasi) |
+| `widget_days` | JSON string | 60 entri: `date`, `cycle_day`, `is_late`, `late_days`, `phase`, `phase_label`, `status`, `short_message`, `message`, `mascot` |
 
-Semua nilai punya fallback di native, jadi widget tetap tampil manis sebelum
-aplikasi pernah dibuka.
+Native memilih entri `widget_days` sesuai tanggal hari ini, lalu jatuh ke nilai
+terakhir dari Flutter, lalu ke fallback statis. Jadi widget tetap tampil manis
+sebelum aplikasi pernah dibuka dan tetap tepat saat pergantian hari.
 
 ## 5. Verifikasi
 

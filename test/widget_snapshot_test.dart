@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -53,4 +55,38 @@ void main() {
       expect(snapshot.message, contains('Tetap santai ya'));
     },
   );
+
+  test('tabel widget_days menyiapkan hari ini & hari berikutnya', () async {
+    SharedPreferences.setMockInitialValues({'onboarding_done': true});
+    final repository = await CycleRepository.load();
+
+    final snapshot = HomeWidgetSnapshot.fromRepository(repository);
+
+    expect(snapshot.days, hasLength(HomeWidgetSnapshot.forecastDays));
+    expect(
+      snapshot.days.first.date,
+      HomeWidgetDaySnapshot.dateKeyOf(repository.today),
+    );
+    // Besok dihitung ulang dari HPHT, bukan disalin dari hari ini.
+    expect(snapshot.days[1].status, 'Hari ke-15 dari 28 hari');
+    expect(snapshot.days[1].mascot, startsWith('mascot_'));
+
+    final table = jsonDecode(
+      snapshot.toMap()[HomeWidgetSnapshot.keyDays]! as String,
+    ) as List<dynamic>;
+    final first = table.first as Map<String, dynamic>;
+    expect(first['date'], snapshot.days.first.date);
+    expect(first['status'], 'Hari ke-14 dari 28 hari');
+  });
+
+  test('penyemangat yang dipilih dipakai widget hari ini', () async {
+    SharedPreferences.setMockInitialValues({'onboarding_done': true});
+    final repository = await CycleRepository.load();
+
+    repository.selectEncouragement(1);
+    final snapshot = HomeWidgetSnapshot.fromRepository(repository);
+
+    expect(repository.encouragementIndex, 1);
+    expect(snapshot.shortMessage, contains('air hangat'));
+  });
 }

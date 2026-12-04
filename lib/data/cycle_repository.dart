@@ -76,6 +76,8 @@ class CycleRepository extends ChangeNotifier {
   static const _kOnboardingDone = 'onboarding_done';
   static const _kUserName = 'user_name';
   static const _kUserAge = 'user_age';
+  static const _kEncouragementIndex = 'encouragement_index';
+  static const _kEncouragementDate = 'encouragement_date';
 
   /// Batas pengaturan siklus & lama haid.
   static const minCycleLength = 21;
@@ -98,6 +100,8 @@ class CycleRepository extends ChangeNotifier {
   bool _onboardingDone;
   String _userName;
   int? _userAge;
+  int? _encouragementIndex;
+  String? _encouragementDate;
   final Map<String, DayNote> _notes;
   final List<DateTime> _history = <DateTime>[];
 
@@ -167,6 +171,10 @@ class CycleRepository extends ChangeNotifier {
     _onboardingDone = _prefs.getBool(_kOnboardingDone) ?? false;
     _userName = _prefs.getString(_kUserName) ?? '';
     _userAge = _prefs.getInt(_kUserAge);
+
+    // Kalimat penyemangat yang terakhir dipilih (berlaku untuk hari itu saja).
+    _encouragementIndex = _prefs.getInt(_kEncouragementIndex);
+    _encouragementDate = _prefs.getString(_kEncouragementDate);
 
     // riwayat HPHT
     _history.clear();
@@ -277,6 +285,23 @@ class CycleRepository extends ChangeNotifier {
 
   /// Usia pengguna (dari layar Onboarding).
   int? get userAge => _userAge;
+
+  /// Indeks kalimat penyemangat yang dipilih pengguna **hari ini**, atau null
+  /// bila belum memilih (widget memakai rotasi harian). Pilihan hari
+  /// sebelumnya otomatis kedaluwarsa supaya pesan tetap berganti tiap hari.
+  int? get encouragementIndex =>
+      _encouragementDate == dateKey(today) ? _encouragementIndex : null;
+
+  /// Simpan kalimat penyemangat yang baru dipilih lewat ketukan maskot.
+  void selectEncouragement(int index) {
+    final day = dateKey(today);
+    if (_encouragementIndex == index && _encouragementDate == day) return;
+    _encouragementIndex = index;
+    _encouragementDate = day;
+    _prefs.setInt(_kEncouragementIndex, index);
+    _prefs.setString(_kEncouragementDate, day);
+    notifyListeners();
+  }
 
   /// Riwayat HPHT (tanggal hari pertama haid), terbaru di depan.
   List<DateTime> get history => List.unmodifiable(_history);

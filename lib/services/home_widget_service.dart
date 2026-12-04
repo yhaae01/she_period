@@ -5,6 +5,19 @@ import 'package:home_widget/home_widget.dart';
 import '../data/cycle_repository.dart';
 import '../models/widget_snapshot.dart';
 
+/// Fungsi terpusat sinkronisasi home screen widget (Android & iOS).
+///
+/// Menulis ulang **seluruh** data widget dari data siklus yang tersimpan
+/// (hari haid/status siklus yang dihitung ulang dari HPHT + tanggal hari ini,
+/// kalimat penyemangat aktif, identitas maskot, dan tabel hari ke depan), lalu
+/// langsung meminta sistem menggambar ulang widget 1x4 dan 2x4.
+///
+/// Panggil fungsi ini setiap data penting berubah (haid mulai/selesai, catatan
+/// harian, pilihan penyemangat, konfigurasi awal) dan saat aplikasi dibuka /
+/// kembali ke foreground, supaya widget tidak menunggu diketuk dulu.
+Future<void> syncHomeWidgetData(CycleRepository repository) =>
+    HomeWidgetService.instance.sync(repository);
+
 /// Menyinkronkan data siklus ke home screen widget Android & iOS.
 ///
 /// Pemanggilan plugin dibungkus try/catch supaya aman di environment tanpa
@@ -64,14 +77,14 @@ class HomeWidgetService {
     try {
       do {
         _pending = false;
-        await _push(repository);
+        await _write(repository);
       } while (_pending);
     } finally {
       _syncing = false;
     }
   }
 
-  Future<void> _push(CycleRepository repository) async {
+  Future<void> _write(CycleRepository repository) async {
     await _guard(() async {
       if (!_appGroupReady) {
         if (defaultTargetPlatform == TargetPlatform.iOS) {
@@ -80,12 +93,18 @@ class HomeWidgetService {
         _appGroupReady = true;
       }
 
+      // Snapshot dibangun ulang di setiap pemanggilan: tanggal hari ini
+      // dinormalisasi (`DateTime(y, m, d)`) dan hari siklus/fase dihitung dari
+      // HPHT tersimpan, jadi tidak ada nilai lama yang ikut ditulis.
       final snapshot = HomeWidgetSnapshot.fromRepository(repository);
       for (final entry in snapshot.toMap().entries) {
         await HomeWidget.saveWidgetData<Object?>(entry.key, entry.value);
       }
 
-      // 1x4 (ringkas) dan 2x4 (lengkap).
+      // 1x4 (ringkas) dan 2x4 (lengkap). Keduanya digambar ulang langsung;
+      // Android juga menyegarkan diri lewat updatePeriodMillis dan iOS lewat
+      // entri timeline harian, jadi pergantian hari tetap akurat tanpa
+      // membuka aplikasi.
       await HomeWidget.updateWidget(
         qualifiedAndroidName: androidSmallProvider,
         iOSName: iosCompactKind,

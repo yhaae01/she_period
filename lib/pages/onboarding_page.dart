@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../data/cycle_repository.dart';
 import '../home_shell.dart';
+import '../services/home_widget_service.dart';
 import '../theme/pink_theme.dart';
 import '../utils/date_format_id.dart';
 import '../widgets/bounce_tap.dart';
@@ -94,6 +97,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
       hpht: _hpht!,
       cycleLength: _cycleLength,
     );
+
+    // Konfigurasi awal tersimpan: isi widget sekarang supaya langsung benar.
+    // Tidak di-await supaya navigasi tidak tertahan oleh I/O platform.
+    unawaited(syncHomeWidgetData(widget.repository));
 
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(

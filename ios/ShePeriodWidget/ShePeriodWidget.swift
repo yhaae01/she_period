@@ -15,6 +15,7 @@ private enum WidgetKeys {
   static let message = "widget_message"
   static let nextPeriod = "widget_next_period"
   static let mascot = "widget_mascot"
+  static let days = "widget_days"
 }
 
 private enum Palette {
@@ -34,6 +35,64 @@ private let knownMascots: Set<String> = [
   "mascot_luteal",
   "mascot_pms",
 ]
+
+private func validatedMascot(_ raw: String?) -> String {
+  guard let raw, knownMascots.contains(raw) else { return "mascot_follicular" }
+  return raw
+}
+
+/// Satu hari dari tabel `widget_days` yang dikirim Flutter.
+///
+/// Tabel ini membuat widget tetap akurat saat hari berganti walau aplikasi
+/// tidak dibuka: timeline memilih entri yang tanggalnya sama dengan hari ini.
+struct ShePeriodDaySnapshot {
+  let dateKey: String
+  let cycleDay: Int
+  let phaseLabel: String
+  let status: String
+  let shortMessage: String
+  let message: String
+  let mascot: String
+
+  init?(json: [String: Any]) {
+    guard let key = json["date"] as? String, !key.isEmpty else { return nil }
+    dateKey = key
+    cycleDay = json["cycle_day"] as? Int ?? 1
+    phaseLabel = json["phase_label"] as? String ?? "Fase Folikuler"
+    status = json["status"] as? String ?? "Hari ke-1 dari 28 hari"
+    shortMessage = json["short_message"] as? String ?? "Semangat ya hari ini! 💕"
+    message = json["message"] as? String ?? "Jangan lupa minum air hangat ya 🍵"
+    mascot = validatedMascot(json["mascot"] as? String)
+  }
+}
+
+/// Pembacaan data bersama (App Group) untuk app & widget extension.
+private enum WidgetStore {
+  static let defaults = UserDefaults(suiteName: appGroupId)
+
+  static let dateFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.calendar = Calendar(identifier: .gregorian)
+    formatter.dateFormat = "yyyy-MM-dd"
+    return formatter
+  }()
+
+  /// Sama dengan format `HomeWidgetDaySnapshot.dateKeyOf` di Dart.
+  static func dateKey(_ date: Date) -> String {
+    dateFormatter.string(from: date)
+  }
+
+  /// Tabel hari terkirim; kosong kalau aplikasi belum pernah sinkron.
+  static func days() -> [ShePeriodDaySnapshot] {
+    guard let raw = defaults?.string(forKey: WidgetKeys.days),
+          let data = raw.data(using: .utf8),
+          let json = try? JSONSerialization.jsonObject(with: data),
+          let items = json as? [[String: Any]]
+    else { return [] }
+    return items.compactMap(ShePeriodDaySnapshot.init(json:))
+  }
+}
 
 struct ShePeriodEntry: TimelineEntry {
   let date: Date
@@ -58,28 +117,44 @@ struct ShePeriodEntry: TimelineEntry {
     mascot: "mascot_follicular"
   )
 
-  /// Baca data yang disimpan Flutter lewat `home_widget`.
-  static func load() -> ShePeriodEntry {
-    let defaults = UserDefaults(suiteName: appGroupId)
-
-    let day = defaults?.integer(forKey: WidgetKeys.cycleDay) ?? 0
-    let length = defaults?.integer(forKey: WidgetKeys.cycleLength) ?? 0
-    let rawMascot = defaults?.string(forKey: WidgetKeys.mascot) ?? ""
-    let mascot = knownMascots.contains(rawMascot) ? rawMascot : "mascot_follicular"
+  /// Gabungkan entri tabel harian (paling akurat) dengan nilai terakhir
+  /// yang ditulis Flutter sebagai fallback.
+  static func make(
+    at date: Date,
+    day: ShePeriodDaySnapshot?,
+    defaults: UserDefaults?
+  ) -> ShePeriodEntry {
+    let storedDay = defaults?.integer(forKey: WidgetKeys.cycleDay) ?? 0
+    let storedLength = defaults?.integer(forKey: WidgetKeys.cycleLength) ?? 0
 
     return ShePeriodEntry(
-      date: Date(),
-      cycleDay: day > 0 ? day : 1,
-      cycleLength: length > 0 ? length : 28,
-      phaseLabel: defaults?.string(forKey: WidgetKeys.phaseLabel) ?? "Fase Folikuler",
-      status: defaults?.string(forKey: WidgetKeys.status)
-        ?? "Hari ke-1 dari 28 hari",
-      shortMessage: defaults?.string(forKey: WidgetKeys.shortMessage)
+      date: date,
+      cycleDay: day?.cycleDay ?? (storedDay > 0 ? storedDay : 1),
+      cycleLength: storedLength > 0 ? storedLength : 28,
+      phaseLabel: day?.phaseLabel
+        ?? defaults?.string(forKey: WidgetKeys.phaseLabel) ?? "Fase Folikuler",
+      status: day?.status
+        ?? defaults?.string(forKey: WidgetKeys.status) ?? "Hari ke-1 dari 28 hari",
+      shortMessage: day?.shortMessage
+        ?? defaults?.string(forKey: WidgetKeys.shortMessage)
         ?? "Semangat ya hari ini! 💕",
-      message: defaults?.string(forKey: WidgetKeys.message)
+      message: day?.message
+        ?? defaults?.string(forKey: WidgetKeys.message)
         ?? "Jangan lupa minum air hangat ya 🍵",
       nextPeriod: defaults?.string(forKey: WidgetKeys.nextPeriod),
-      mascot: mascot
+      mascot: day?.mascot
+        ?? validatedMascot(defaults?.string(forKey: WidgetKeys.mascot))
+    )
+  }
+
+  /// Baca data hari ini dari App Group.
+  static func load() -> ShePeriodEntry {
+    let now = Date()
+    let key = WidgetStore.dateKey(now)
+    return make(
+      at: now,
+      day: WidgetStore.days().first { $0.dateKey == key },
+      defaults: WidgetStore.defaults
     )
   }
 }
@@ -100,15 +175,42 @@ struct ShePeriodTimelineProvider: TimelineProvider {
     in context: Context,
     completion: @escaping (Timeline<ShePeriodEntry>) -> Void
   ) {
-    let entry = ShePeriodEntry.load()
-    // Segarkan lagi setelah tengah malam supaya sapaan & tanggal ikut baru.
-    let nextRefresh = Calendar.current.nextDate(
-      after: Date(),
-      matching: DateComponents(hour: 0, minute: 10),
-      matchingPolicy: .nextTime
-    ) ?? Date().addingTimeInterval(6 * 60 * 60)
+    let defaults = WidgetStore.defaults
+    let days = WidgetStore.days()
+    let calendar = Calendar.current
+    let now = Date()
+    let startOfToday = calendar.startOfDay(for: now)
 
-    completion(Timeline(entries: [entry], policy: .after(nextRefresh)))
+    var entries: [ShePeriodEntry] = [
+      ShePeriodEntry.make(
+        at: now,
+        day: days.first { $0.dateKey == WidgetStore.dateKey(now) },
+        defaults: defaults
+      ),
+    ]
+
+    // Entri untuk 7 hari berikutnya (pukul 00:10) supaya widget berganti hari
+    // sendiri tanpa menunggu aplikasi dibuka. Membuka aplikasi tetap memuat
+    // ulang timeline lewat `HomeWidget.updateWidget`.
+    for offset in 1...7 {
+      guard let midnight = calendar.date(
+        byAdding: .day,
+        value: offset,
+        to: startOfToday
+      ),
+        midnight > now
+      else { continue }
+      let entryDate = midnight.addingTimeInterval(10 * 60)
+      entries.append(
+        ShePeriodEntry.make(
+          at: entryDate,
+          day: days.first { $0.dateKey == WidgetStore.dateKey(entryDate) },
+          defaults: defaults
+        )
+      )
+    }
+
+    completion(Timeline(entries: entries, policy: .atEnd))
   }
 }
 

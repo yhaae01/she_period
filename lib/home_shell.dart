@@ -25,28 +25,30 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    widget.repository.addListener(_syncNotifications);
-    _syncNotifications();
+    widget.repository.addListener(_syncWidgetAndReminders);
+    _syncWidgetAndReminders();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.repository.removeListener(_syncNotifications);
+    widget.repository.removeListener(_syncWidgetAndReminders);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Saat app dibuka kembali, segarkan widget (hari siklus bisa berubah).
-    if (state == AppLifecycleState.resumed) _syncNotifications();
+    // Saat app kembali ke foreground, segarkan widget: hari siklus bisa
+    // berubah (atau haid sudah telat) sejak aplikasi terakhir aktif.
+    if (state == AppLifecycleState.resumed) _syncWidgetAndReminders();
   }
 
-  /// Pengingat & home screen widget ikut diperbarui setiap data siklus
-  /// berubah (termasuk saat aplikasi baru dibuka).
-  void _syncNotifications() {
+  /// Satu titik pemicu untuk semua perubahan data siklus: haid mulai/selesai,
+  /// catatan harian, kalimat penyemangat, dan pengaturan siklus. Setiap
+  /// perubahan langsung menulis ulang widget 1x4 & 2x4.
+  void _syncWidgetAndReminders() {
     NotificationService.instance.syncFrom(widget.repository);
-    HomeWidgetService.instance.sync(widget.repository);
+    syncHomeWidgetData(widget.repository);
   }
 
   @override

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import 'data/cycle_repository.dart';
 import 'pages/splash_screen.dart';
+import 'services/home_widget_service.dart';
 import 'services/notification_service.dart';
 import 'theme/pink_theme.dart';
 
@@ -21,6 +22,12 @@ void main() async {
   final repository = await CycleRepository.load();
   // siapkan pengingat (aman jika platform tidak mendukung)
   await NotificationService.instance.init();
+  // Aplikasi dibuka: tulis ulang data widget (hari siklus bisa sudah berubah
+  // sejak terakhir dibuka). Sebelum onboarding selesai, biarkan widget memakai
+  // tampilan fallback supaya tidak menampilkan siklus contoh.
+  if (repository.onboardingDone) {
+    await syncHomeWidgetData(repository);
+  }
   runApp(MyApp(repository: repository));
 }
 
