@@ -49,6 +49,10 @@ Alur datanya:
      (`setNote`), pilihan kalimat penyemangat, dan pengaturan siklus,
    - `AppLifecycleState.resumed` (kembali ke foreground),
    - `OnboardingPage._submit` saat konfigurasi awal disimpan.
+4. Selain sinkronisasi widget, `HomeShell` memasang timer ke tengah malam
+   berikutnya: dashboard, kalender, dan widget disegarkan tepat setelah
+   pergantian hari walau aplikasi dibiarkan terbuka (timer dipasang ulang tiap
+   hari dan saat app kembali ke foreground).
 
 Kalimat penyemangat yang dipilih pengguna (ketukan maskot) disimpan per hari di
 `CycleRepository`, jadi widget menampilkan pesan yang sama dan tetap berganti

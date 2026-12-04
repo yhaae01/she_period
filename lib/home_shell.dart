@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'data/cycle_repository.dart';
@@ -20,6 +22,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _index = 0;
+  Timer? _dayChangeTimer;
 
   @override
   void initState() {
@@ -27,10 +30,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     widget.repository.addListener(_syncWidgetAndReminders);
     _syncWidgetAndReminders();
+    _scheduleDayChangeRefresh();
   }
 
   @override
   void dispose() {
+    _dayChangeTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     widget.repository.removeListener(_syncWidgetAndReminders);
     super.dispose();
@@ -38,9 +43,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Saat app kembali ke foreground, segarkan widget: hari siklus bisa
-    // berubah (atau haid sudah telat) sejak aplikasi terakhir aktif.
-    if (state == AppLifecycleState.resumed) _syncWidgetAndReminders();
+    if (state == AppLifecycleState.resumed) {
+      // Saat app kembali ke foreground, segarkan UI & widget: hari siklus bisa
+      // berubah (atau haid sudah telat) sejak aplikasi terakhir aktif. Timer
+      // dipasang ulang karena bisa saja terlewat saat app di background.
+      _syncWidgetAndReminders();
+      setState(() {});
+      _scheduleDayChangeRefresh();
+    }
   }
 
   /// Satu titik pemicu untuk semua perubahan data siklus: haid mulai/selesai,
@@ -49,6 +59,28 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void _syncWidgetAndReminders() {
     NotificationService.instance.syncFrom(widget.repository);
     syncHomeWidgetData(widget.repository);
+  }
+
+  /// Segarkan UI tepat setelah tengah malam selagi aplikasi terbuka, supaya
+  /// dashboard tidak menampilkan "hari ke berapa" kemarin sampai aplikasi
+  /// dibuka ulang. Hari siklus dihitung dari `DateTime.now()`, jadi cukup
+  /// membangun ulang widget tree (anak [IndexedStack] ikut di-build ulang).
+  void _scheduleDayChangeRefresh() {
+    _dayChangeTimer?.cancel();
+    final now = DateTime.now();
+    final nextDay = DateTime(now.year, now.month, now.day + 1);
+    _dayChangeTimer = Timer(
+      nextDay.difference(now) + const Duration(seconds: 1),
+      _handleDayChange,
+    );
+  }
+
+  void _handleDayChange() {
+    if (!mounted) return;
+    // Tulis widget untuk tanggal baru, lalu segarkan dashboard/kalender.
+    _syncWidgetAndReminders();
+    setState(() {});
+    _scheduleDayChangeRefresh();
   }
 
   @override
